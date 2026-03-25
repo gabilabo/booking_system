@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Edit Appointment</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/flatpickr/dist/flatpickr.min.css">
+</head>
+<body>
+
+<div class="container">
+    <div class="form-hero">
+        <div>
+            <span class="hero-tag">Update Booking</span>
+            <h1>Edit Appointment</h1>
+            <p>Update the details of an existing appointment.</p>
+        </div>
+
+        <a href="/" class="btn-light">Back</a>
+    </div>
+
+    {% with messages = get_flashed_messages() %}
+        {% if messages %}
+            {% for message in messages %}
+                <div class="error">{{ message }}</div>
+            {% endfor %}
+        {% endif %}
+    {% endwith %}
+
+    <form method="POST" class="card form-card premium-form-card">
+        <div class="form-grid">
+            <div class="form-group full-width">
+                <label for="client_name">Client Name</label>
+                <input type="text" id="client_name" name="client_name" value="{{ appointment['client_name'] }}" required>
+            </div>
+
+            <div class="form-group">
+                <label for="professional">Professional</label>
+                <select id="professional" name="professional" required>
+                    {% for professional in professionals %}
+                        <option value="{{ professional }}" {% if appointment['professional'] == professional %}selected{% endif %}>
+                            {{ professional }}
+                        </option>
+                    {% endfor %}
+                </select>
+            </div>
+
+            <div class="form-group">
+                <label for="service">Service</label>
+                <select id="service" name="service" required></select>
+            </div>
+
+            <div class="form-group">
+                <label for="date">Date</label>
+                <input type="text" id="date" name="date" value="{{ appointment['date'] }}" required>
+            </div>
+        </div>
+
+        <div class="time-section">
+            <div class="time-section-header">
+                <div>
+                    <label class="time-section-title">Time</label>
+                    <p class="time-section-subtitle">Choose one available time slot.</p>
+                </div>
+            </div>
+
+            <div class="time-legend">
+                <span class="legend-item"><span class="legend-dot legend-available"></span> Available</span>
+                <span class="legend-item"><span class="legend-dot legend-selected"></span> Selected</span>
+                <span class="legend-item"><span class="legend-dot legend-booked"></span> Booked</span>
+            </div>
+
+            <div class="time-grid">
+                {% for slot in time_slots %}
+                    <button type="button"
+                            class="time-slot {% if appointment['time'] == slot %}active{% endif %}"
+                            data-time="{{ slot }}">
+                        {{ slot }}
+                    </button>
+                {% endfor %}
+            </div>
+
+            <input type="hidden" id="time" name="time" value="{{ appointment['time'] }}" required>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn-edit-form">Update Appointment</button>
+        </div>
+    </form>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/flatpickr"></script>
+<script>
+    const servicesByProfessional = JSON.parse('{{ services_by_professional_json | safe }}');
+    const professionalSelect = document.getElementById("professional");
+    const serviceSelect = document.getElementById("service");
+    const dateInput = document.getElementById("date");
+    const timeSlots = document.querySelectorAll(".time-slot");
+    const hiddenInput = document.getElementById("time");
+    const currentService = "{{ appointment['service'] }}";
+    const currentAppointmentId = "{{ appointment['id'] }}";
+    const currentAppointmentTime = "{{ appointment['time'] }}";
+
+    function updateServices(selectedService) {
+        const selectedProfessional = professionalSelect.value;
+        const services = servicesByProfessional[selectedProfessional] || [];
+
+        serviceSelect.innerHTML = '<option value="">Select Service</option>';
+
+        services.forEach(function(service) {
+            const option = document.createElement("option");
+            option.value = service;
+            option.textContent = service;
+
+            if (service === selectedService) {
+                option.selected = true;
+            }
+
+            serviceSelect.appendChild(option);
+        });
+    }
+
+    function resetTimeSelection() {
+        timeSlots.forEach(function(button) {
+            button.classList.remove("booked");
+            button.classList.remove("active");
+            button.disabled = false;
+        });
+    }
+
+    function restoreSelectedTime() {
+        timeSlots.forEach(function(button) {
+            if (button.dataset.time === hiddenInput.value && !button.classList.contains("booked")) {
+                button.classList.add("active");
+            }
+        });
+    }
+
+    function attachTimeSlotEvents() {
+        timeSlots.forEach(function(button) {
+            button.addEventListener("click", function() {
+                if (button.classList.contains("booked")) {
+                    return;
+                }
+
+                timeSlots.forEach(function(btn) {
+                    btn.classList.remove("active");
+                });
+
+                button.classList.add("active");
+                hiddenInput.value = button.dataset.time;
+            });
+        });
+    }
+
+    async function updateBookedSlots() {
+        const professional = professionalSelect.value;
+        const selectedDate = dateInput.value;
+
+        resetTimeSelection();
+
+        if (!professional || !selectedDate) {
+            return;
+        }
+
+        const response = await fetch(`/booked-slots?professional=${encodeURIComponent(professional)}&date=${encodeURIComponent(selectedDate)}&exclude_id=${encodeURIComponent(currentAppointmentId)}`);
+        const bookedSlots = await response.json();
+
+        timeSlots.forEach(function(button) {
+            if (bookedSlots.includes(button.dataset.time)) {
+                button.classList.add("booked");
+                button.disabled = true;
+            }
+        });
+
+        restoreSelectedTime();
+    }
+
+    updateServices(currentService);
+
+    professionalSelect.addEventListener("change", function() {
+        updateServices("");
+        hiddenInput.value = "";
+        updateBookedSlots();
+    });
+
+    flatpickr("#date", {
+        dateFormat: "Y-m-d",
+        minDate: "today",
+        defaultDate: "{{ appointment['date'] }}",
+        onChange: function(selectedDates, dateStr) {
+            dateInput.value = dateStr;
+            updateBookedSlots();
+        }
+    });
+
+    attachTimeSlotEvents();
+    updateBookedSlots().then(function() {
+        hiddenInput.value = currentAppointmentTime;
+        restoreSelectedTime();
+    });
+</script>
+
+</body>
+</html>
